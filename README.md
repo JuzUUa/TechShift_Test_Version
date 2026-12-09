@@ -1,66 +1,52 @@
-# TechShift V6
+# TechShift UAT
 
-V6 stores verified service-center accounts, repair tickets, ticket products, and service-center conversations and messages in MySQL. The server creates the required tables at startup. One-time verification challenges and active login sessions remain in server memory; restarting the server clears sessions but not MySQL data.
+TechShift is an Express application with a PostgreSQL database. The server creates its tables at startup. Service-center accounts, tickets, products, conversations, and messages persist in PostgreSQL. Verification challenges and login sessions are stored in server memory and are cleared when the service restarts or sleeps.
 
-## Requirements
+## Free UAT hosting
 
-- Node.js 18 or later
-- A running MySQL server
+The included [render.yaml](./render.yaml) configures a free Render web service. Use a Supabase free PostgreSQL project for persistent data; the app currently connects to Supabase through `DATABASE_URL`.
 
-V6 connects directly to MySQL; phpMyAdmin is used to create and inspect the database, not to run the application. In phpMyAdmin, select the **SQL** tab and run:
+1. Push this repository to GitHub.
+2. Create a Supabase project and copy its PostgreSQL connection string. Use the Supabase session pooler connection string if the direct database host is not reachable from Render. Keep `sslmode=require` in the URL and URL-encode special characters in the password.
+3. In Render, create a **Blueprint** from this repository and select the `render.yaml` file.
+4. In the Render service's **Environment** settings, add:
+   - `DATABASE_URL` — the Supabase connection string.
+   - `PINGRAM_API_KEY` — your Pingram API key for real verification emails.
+   - `PINGRAM_FROM_EMAIL` — an email sender address verified with Pingram.
+5. Deploy or redeploy. The server will create the database tables on startup. Open the Render service URL to use the site. The service uses Render's `RENDER_EXTERNAL_URL` automatically when generating ticket confirmation links.
 
-```sql
-CREATE DATABASE techshift CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-CREATE USER 'techshift_app'@'localhost' IDENTIFIED BY 'choose-a-strong-password';
-GRANT ALL PRIVILEGES ON techshift.* TO 'techshift_app'@'localhost';
-```
+Never put database or Pingram credentials in source control or send them in chat. Enter secrets only in the hosting provider's environment settings.
 
-## Using Laragon
+Free services are suitable for UAT, not production: Render spins down its free web service after 15 minutes without inbound traffic, and a cold start can take about a minute. Supabase pauses free projects after one week of inactivity and has a 500 MB database limit. Render free instance hours are also limited and shared across the workspace. Check each provider's current plan terms before inviting testers.
 
-1. Start **MySQL** in Laragon, then open `http://localhost/phpmyadmin`.
-2. In phpMyAdmin, open the **SQL** tab and run the SQL above. This creates the `techshift` database and a dedicated application user. V6 creates its tables automatically on first startup; you do not need to import a table schema.
-3. In PowerShell, configure the connection and start V6. Use the same password you chose in the SQL above:
+## Run locally
+
+Requirements: Node.js 18 or later and PostgreSQL.
+
+Set `DATABASE_URL` to a PostgreSQL connection string, then run:
 
 ```powershell
-cd C:\Users\User\TechShift\TechShift\TechShift_V7.2
-$env:MYSQL_HOST = "localhost"
-$env:MYSQL_PORT = "3306"
-$env:MYSQL_USER = "techshift_app"
-$env:MYSQL_PASSWORD = "choose-a-strong-password"
-$env:MYSQL_DATABASE = "techshift"
 npm.cmd install
 npm.cmd start
 ```
 
-Keep MySQL running and leave the server terminal open. Visit `http://localhost:3000/` to use the site. The app is served by its Node.js API, not Laragon's Apache document root; keep using port 3000 while Node is running.
+Alternatively, configure `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, and `PGDATABASE`. The site is served at `http://localhost:3000/`.
 
-If you prefer Laragon's default local MySQL account (`root` with a blank password), create the `techshift` database in phpMyAdmin and use these connection settings instead:
+For real email/SMS verification, configure `PINGRAM_API_KEY` and, for email, `PINGRAM_FROM_EMAIL`. Email/SMS delivery may incur provider charges. Ticket confirmation emails include the ticket code and a link back to the public ticket-status page. `PUBLIC_BASE_URL` can override the public URL; otherwise the app uses Render's `RENDER_EXTERNAL_URL` or `http://localhost:3000`.
 
-```powershell
-$env:MYSQL_HOST = "localhost"
-$env:MYSQL_PORT = "3306"
-$env:MYSQL_USER = "root"
-$env:MYSQL_PASSWORD = ""
-$env:MYSQL_DATABASE = "techshift"
-```
+When a customer includes an email address on a ticket, TechShift emails the generated ticket code through Pingram. The ticket is saved even if email delivery fails, and the confirmation dialog reports the delivery result. SMS ticket notifications are not configured; phone numbers are saved as ticket contact information.
 
-The database settings can also be left unset when using those defaults. If MySQL is unavailable or the credentials are incorrect, the API exits with a connection error rather than starting without persistence.
+## Service-center password reset
 
-Configure `PINGRAM_API_KEY` and optionally `PINGRAM_FROM_EMAIL` before starting the server for real email/SMS verification. Set `PUBLIC_BASE_URL` to the public base URL of the deployed site (for example, `https://techshift.example.com`) so ticket confirmation links point to the correct site. It defaults to `http://localhost:3000` for local development. The email link opens the customer's ticket status page and automatically searches for that ticket. Keep credentials out of source control.
+On `service_login.html`, choose **Forgot password?**, enter the service-center store name, and use the one-time code sent to the registered email to set a new password. Reset codes expire after five minutes and are limited to five attempts. Passwords must contain at least eight characters. The new password is stored as a salted `scrypt` hash in PostgreSQL, and existing login sessions are invalidated.
 
-When a customer includes an email address on a ticket, TechShift emails the generated ticket code through Pingram. The ticket is saved even if email delivery fails, and the confirmation dialog reports the delivery result. SMS ticket notifications are not configured; the phone number is saved as ticket contact information until an SMS provider is integrated.
+## Data notes
 
-## Service-Center Password Reset
-
-On `service_login.html`, choose **Forgot password?**, enter the service-center store name, and use the one-time code sent to the account's registered email to set a new password. Reset codes expire after five minutes and are limited to five attempts. Passwords must contain at least eight characters. The new password is stored as a salted `scrypt` hash in MySQL, and existing login sessions are invalidated.
-
-## Persistence Notes
-
-- Service-center accounts, tickets, ticket products, conversations, and messages survive server restarts in MySQL.
-- Tickets selected for a registered service center reference its `service_accounts.id`; startup backfills existing matching tickets. Built-in or unregistered centers keep a null account reference and retain their stored display name.
+- The hosted PostgreSQL database starts empty; the app creates its schema but does not copy data from an existing MySQL database or browser `localStorage`.
+- Tickets selected for a registered service center reference its `service_accounts.id`; startup backfills matching tickets. Built-in or unregistered centers keep a null account reference and retain their stored display name.
 - Service-center messaging is available between registered accounts. A conversation is shared by both participants, and each message is stored with its sender account ID. Logging in is required to access chats.
-- Login sessions and pending verification codes are memory-only and must be recreated after a restart.
-- Legacy manually added directory entries and cached profile data remain in browser storage, but are not used for messaging; only registered service centers can participate in database-backed chats.
-- The built-in TechFix Solutions and QuickRepair Hub demo entries are no longer shown in the customer directory, including copies cached by an earlier version.
-- Existing browser-only chat histories are not imported into MySQL.
-- Tickets that were previously saved only in browser `localStorage` are not imported automatically; they remain in that browser until separately migrated.
+- Legacy manually added directory entries and cached profile data remain in browser storage, but are not used for messaging. Only registered service centers can participate in database-backed chats.
+- The built-in TechFix Solutions and QuickRepair Hub demo entries are not shown in the customer directory.
+- Existing browser-only chat histories and tickets are not imported automatically.
+
+For UAT, use test accounts and synthetic customer details rather than real customer personal information.

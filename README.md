@@ -7,7 +7,7 @@ TechShift is an Express application with a PostgreSQL database. The server creat
 The included [render.yaml](./render.yaml) configures a free Render web service. Use a Supabase free PostgreSQL project for persistent data; the app currently connects to Supabase through `DATABASE_URL`.
 
 1. Push this repository to GitHub.
-2. Create a Supabase project and copy its PostgreSQL connection string. Use the Supabase session pooler connection string if the direct database host is not reachable from Render. Keep `sslmode=require` in the URL and URL-encode special characters in the password.
+2. Create a Supabase project and copy the **Session pooler** connection string from **Connect**. Use this for Render instead of the direct database host, which may resolve to IPv6 that Render cannot reach. Keep the generated pooler username (usually `postgres.<project-ref>`, not just `postgres`), use your Supabase database password, keep `sslmode=require` in the URL, and URL-encode special characters in the password.
 3. In Render, create a **Blueprint** from this repository and select the `render.yaml` file.
 4. In the Render service's **Environment** settings, add:
    - `DATABASE_URL` — the Supabase connection string.

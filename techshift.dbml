@@ -1,0 +1,140 @@
+Project TechShift {
+  database_type: 'MySQL'
+  Note: 'Schema represented by js/database.js. Login sessions and verification challenges are held in memory and are not database tables.'
+}
+
+Enum verification_channel {
+  email
+  sms
+}
+
+Enum ticket_status_value {
+  pending
+  accepted
+  forwarded
+  rejected
+  processed
+}
+
+Enum ticket_manage_action {
+  accept
+  reject
+  forward
+  process
+  close
+}
+
+Table service_accounts {
+  id char(36) [pk]
+  store_name varchar(160) [not null, unique]
+  address varchar(500) [not null]
+  email varchar(254) [not null, unique]
+  phone varchar(32) [not null]
+  prices text [not null]
+  verification_channel verification_channel [not null]
+  password_salt char(32) [not null]
+  password_hash char(128) [not null]
+  created_at timestamp [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table tickets {
+  id char(13) [pk]
+  service_account_id char(36)
+  customer_name varchar(160) [not null]
+  phone varchar(32) [not null]
+  email varchar(254) [not null, default: '']
+  address varchar(500) [not null, default: '']
+  service_center varchar(160) [not null]
+  service_center_address varchar(500) [not null, default: '']
+  service_center_prices text [not null]
+  status ticket_status_value [not null, default: 'pending']
+  completion_percentage tinyint unsigned [not null, default: 0]
+  reason varchar(1000)
+  report text
+  repair_cost decimal(12,2)
+  created_at timestamp [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (service_center, status) [name: 'tickets_service_center_status']
+    (service_account_id, status) [name: 'tickets_service_account_status']
+  }
+}
+
+Table ticket_products {
+  ticket_id char(13) [not null]
+  position tinyint unsigned [not null]
+  brand varchar(100) [not null]
+  type varchar(100) [not null]
+  serial varchar(100) [not null, default: '']
+  warranty varchar(100) [not null]
+  issue varchar(2000) [not null]
+
+  indexes {
+    (ticket_id, position) [pk]
+  }
+}
+
+Table ticket_status {
+  ticket_id char(13) [pk]
+  customer_name varchar(160) [not null]
+  phone varchar(32) [not null]
+  email varchar(254) [not null, default: '']
+  service_center varchar(160) [not null]
+  current_status ticket_status_value [not null, default: 'pending']
+  completion_percentage tinyint unsigned [not null, default: 0]
+  updated_at timestamp [not null, default: `CURRENT_TIMESTAMP`, note: 'MySQL also updates this column automatically whenever the row changes.']
+  status_message varchar(1000)
+}
+
+Table ticket_manage {
+  ticket_id char(13) [not null]
+  service_account_id char(36)
+  assigned_service_center varchar(160) [not null]
+  manage_action ticket_manage_action [not null]
+  reason varchar(1000)
+  report text
+  repair_cost decimal(12,2)
+  completion_percentage tinyint unsigned [not null, default: 0]
+  managed_at timestamp [not null, default: `CURRENT_TIMESTAMP`]
+  managed_by varchar(160) [not null]
+
+  indexes {
+    (ticket_id, managed_at) [pk]
+  }
+}
+
+Table service_center_conversations {
+  id char(36) [pk]
+  participant_one_id char(36) [not null]
+  participant_two_id char(36) [not null]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP(3)`]
+  updated_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP(3)`]
+
+  indexes {
+    (participant_one_id, participant_two_id) [unique, name: 'service_center_conversations_participants']
+    (participant_one_id, updated_at) [name: 'service_center_conversations_updated']
+    (participant_two_id, updated_at) [name: 'service_center_conversations_participant_two']
+  }
+}
+
+Table service_center_messages {
+  id char(36) [pk]
+  conversation_id char(36) [not null]
+  sender_account_id char(36) [not null]
+  message_text varchar(1000) [not null]
+  created_at timestamp(3) [not null, default: `CURRENT_TIMESTAMP(3)`]
+
+  indexes {
+    (conversation_id, created_at, id) [name: 'service_center_messages_conversation_time']
+  }
+}
+
+Ref ticket_products_ticket_fk: ticket_products.ticket_id > tickets.id [delete: cascade]
+Ref ticket_status_ticket_fk: ticket_status.ticket_id > tickets.id [delete: cascade]
+Ref ticket_manage_ticket_fk: ticket_manage.ticket_id > tickets.id [delete: cascade]
+Ref ticket_manage_account_fk: ticket_manage.service_account_id > service_accounts.id [delete: set null]
+Ref tickets_service_account_fk: tickets.service_account_id > service_accounts.id
+Ref service_center_conversations_one_fk: service_center_conversations.participant_one_id > service_accounts.id [delete: cascade]
+Ref service_center_conversations_two_fk: service_center_conversations.participant_two_id > service_accounts.id [delete: cascade]
+Ref service_center_messages_conversation_fk: service_center_messages.conversation_id > service_center_conversations.id [delete: cascade]
+Ref service_center_messages_sender_fk: service_center_messages.sender_account_id > service_accounts.id [delete: cascade]

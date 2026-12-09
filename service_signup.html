@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <link rel="icon" href="icons/TechShift Logo.png" type="image/png">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Service Center Signup - TechShift</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="main-header">
+    <div class="logo">TechShift</div>
+    <nav class="nav-icons">
+      <a href="customer_main.html"><img src="icons/HomeIcon.png" alt="Home"></a>
+      <a href="service_login.html"><img src="icons/GearIcon.png" alt="Login"></a>
+      <a href="service_signup.html"><img src="icons/SignUpIcon.png" alt="Signup"></a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="form-container">
+      <h1>Register Service Center</h1>
+      <form id="signupForm">
+        <input type="text" name="storeName" placeholder="Store Name" required>
+        <input type="text" name="address" placeholder="Address" required>
+        <input type="email" name="email" placeholder="Email Address" required>
+        <input type="tel" name="phone" placeholder="Phone Number (Philippines: +639171234567)" pattern="\+[1-9][0-9]{7,14}" required>
+        <textarea name="prices" placeholder="Services and repair prices (optional)" rows="3"></textarea>
+        <select name="verificationChannel" id="verificationChannel" required>
+          <option value="email">Verify by email</option>
+          <option value="sms">Verify by SMS</option>
+        </select>
+        <input type="password" name="password" placeholder="Password (at least 8 characters)" minlength="8" autocomplete="new-password" required>
+        <input type="password" name="confirmPassword" placeholder="Confirm Password" minlength="8" autocomplete="new-password" required>
+        <button type="submit">Register</button>
+      </form>
+      <p id="signupMessage" class="auth-message" role="status" aria-live="polite"></p>
+      <p style="margin-top:10px; text-align:center;">
+        Already registered? <a href="service_login.html">Login here</a>
+      </p>
+      <form id="otpForm" class="otp-form" hidden>
+        <h2>Verify your account</h2>
+        <p id="otpDestination"></p>
+        <input type="text" id="otpInput" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="6-digit code" autocomplete="one-time-code" required>
+        <button type="submit">Verify and create account</button>
+      </form>
+    </div>
+  </main>
+
+  <script src="js/auth-client.js"></script>
+  <script>
+    const form = document.getElementById("signupForm");
+    const otpForm = document.getElementById("otpForm");
+    const signupMessage = document.getElementById("signupMessage");
+    let challengeId = "";
+
+    function redirectAfterSignup() {
+      const destination = sessionStorage.getItem("serviceCenterAfterLogin");
+      sessionStorage.removeItem("serviceCenterAfterLogin");
+      window.location.href = destination === "service_list.html" ? destination : "service_main.html";
+    }
+
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      signupMessage.textContent = "";
+      if (form.password.value !== form.confirmPassword.value) {
+        signupMessage.textContent = "The passwords do not match.";
+        return;
+      }
+
+      const submitButton = form.querySelector('[type="submit"]');
+      submitButton.disabled = true;
+      submitButton.textContent = "Sending code...";
+      try {
+        const result = await TechShiftApi.request("/api/auth/register", {
+          method: "POST",
+          body: JSON.stringify({
+            storeName: form.storeName.value,
+            address: form.address.value,
+            email: form.email.value,
+            phone: form.phone.value,
+            prices: form.prices.value,
+            password: form.password.value,
+            verificationChannel: form.verificationChannel.value
+          })
+        });
+        challengeId = result.challengeId;
+        form.hidden = true;
+        otpForm.hidden = false;
+        document.getElementById("otpDestination").textContent = `Code sent to ${result.maskedDestination} by ${result.channel.toUpperCase()}.`;
+        document.getElementById("otpInput").focus();
+      } catch (error) {
+        signupMessage.textContent = error.message;
+      } finally {
+        submitButton.disabled = false;
+        submitButton.textContent = "Register";
+      }
+    });
+
+    otpForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      signupMessage.textContent = "";
+      try {
+        const result = await TechShiftApi.request("/api/auth/verify", {
+          method: "POST",
+          body: JSON.stringify({ challengeId, code: document.getElementById("otpInput").value })
+        });
+        TechShiftApi.saveSession(result);
+        redirectAfterSignup();
+      } catch (error) {
+        signupMessage.textContent = error.message;
+      }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <link rel="icon" href="icons/TechShift Logo.png" type="image/png">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Manage Tickets - TechShift</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="main-header">
+    <div class="logo">TechShift</div>
+    <nav class="nav-icons">
+      <a href="service_main.html"><img src="icons/HomeIcon.png" alt="Home"></a>
+      <a href="ticket_tabs.html"><img src="icons/TicketIcon.png" alt="Tickets"></a>
+      <a href="service_list.html"><img src="icons/ServiceCenterIcon.png" alt="Service Centers"></a>
+      <a href="service_account.html"><img src="icons/UserIcon.png" alt="Account"></a>
+    </nav>
+  </header>
+
+  <main>
+    <h1>Manage Tickets</h1>
+    <!-- Tabs -->
+    <div class="tabs">
+      <div class="tab active" data-tab="pending">Pending</div>
+      <div class="tab" data-tab="accepted">Accepted</div>
+      <div class="tab" data-tab="forwarded">Forwarded</div>
+      <div class="tab" data-tab="rejected">Rejected</div>
+      <div class="tab" data-tab="processed">Processed</div>
+    </div>
+
+    <!-- Ticket Lists -->
+    <div id="pending" class="ticket-list">
+      <div class="ticket">
+        <div>
+          <h3>Ticket #T001</h3>
+          <p><strong>Device:</strong> Dell Laptop</p>
+          <p><strong>Issue:</strong> Screen flickering</p>
+        </div>
+        <button class="view-btn" data-ticket-id="T001">View</button>
+      </div>
+    </div>
+    <div id="accepted" class="ticket-list" style="display:none;"></div>
+    <div id="forwarded" class="ticket-list" style="display:none;"></div>
+    <div id="rejected" class="ticket-list" style="display:none;"></div>
+    <div id="processed" class="ticket-list" style="display:none;"></div>
+  </main>
+
+  <!-- Popup -->
+  <div id="popup" class="popup" role="dialog" aria-modal="true" aria-labelledby="ticket-id">
+    <div class="popup-content ticket-detail-content">
+      <h2 id="ticket-id" class="ticket-dialog-title">Ticket ID:</h2>
+      <div id="ticket-details"></div>
+      <div id="extra-forms" class="ticket-dialog-extra"></div>
+      <div class="popup-buttons ticket-dialog-actions">
+        <button class="accept-btn">Accept</button>
+        <button class="reject-btn">Reject</button>
+        <button class="forward-btn">Forward</button>
+        <button class="process-btn">Process</button>
+        <button class="close-btn">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+{
+  "name": "techshift-api-practice",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node js/server.js"
+  },
+  "dependencies": {
+    "express": "^5.2.1",
+    "mysql2": "^3.24.5",
+    "pingram": "^1.0.35"
+  }
+}

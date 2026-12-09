@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <link rel="icon" href="icons/TechShift Logo.png" type="image/png">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Service Centers - TechShift</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="main-header">
+    <div class="logo">TechShift</div>
+    <nav class="nav-icons">
+      <a href="customer_main.html"><img src="icons/HomeIcon.png" alt="Home"></a>
+      <a href="customer_ticket.html"><img src="icons/TicketIcon.png" alt="Create Ticket"></a>
+      <a href="customer_status.html"><img src="icons/StatusIcon.png" alt="Ticket Status"></a>
+      <a href="customer_list.html"><img src="icons/ServiceCenterIcon.png" alt="Service Centers"></a>
+      <a href="service_signup.html"><img src="icons/SignUpIcon.png" alt="Signup"></a>
+    </nav>
+  </header>
+
+  <main class="customer-centers-page">
+    <header class="directory-heading">
+      <div>
+        <p class="directory-eyebrow">REPAIR NETWORK</p>
+        <h1>Available Service Centers</h1>
+      </div>
+      <p>Compare shop locations, contact details, and repair pricing.</p>
+    </header>
+    <div class="directory-toolbar">
+      <label for="centerSearch">Search service centers</label>
+      <input id="centerSearch" type="search" placeholder="Search by name or location">
+      <span id="centerCount" aria-live="polite"></span>
+    </div>
+    <div id="serviceCenterGrid" class="service-center-grid"></div>
+  </main>
+
+  <script src="js/app.js"></script>
+  <script>
+    const centerGrid = document.getElementById("serviceCenterGrid");
+    const centerSearch = document.getElementById("centerSearch");
+    let serviceCenters = getServiceCenterDirectory();
+
+    function centerInitials(name) {
+      return name.split(/\s+/).filter(Boolean).slice(0, 2).map(word => word[0]).join("").toUpperCase();
+    }
+
+    function renderServiceCenters() {
+      const query = centerSearch.value.trim().toLowerCase();
+      const visibleCenters = serviceCenters.filter(center =>
+        [center.name, center.address, center.email, center.phone].some(value => String(value || "").toLowerCase().includes(query))
+      );
+      document.getElementById("centerCount").textContent = `${visibleCenters.length} center${visibleCenters.length === 1 ? "" : "s"}`;
+
+      if (!visibleCenters.length) {
+        centerGrid.innerHTML = '<p class="directory-empty">No service centers match your search.</p>';
+        return;
+      }
+
+      centerGrid.innerHTML = visibleCenters.map(center => `
+        <article class="directory-center-card">
+          <header class="directory-card-heading">
+            <div class="directory-center-avatar">
+              ${center.image ? `<img src="${escapeTicketValue(center.image)}" alt="">` : `<span>${escapeTicketValue(centerInitials(center.name))}</span>`}
+            </div>
+            <div class="directory-center-name">
+              <h2>${escapeTicketValue(center.name)}</h2>
+              <p>Repair service center</p>
+            </div>
+          </header>
+          <dl class="directory-center-details">
+            <div><dt>Shop address</dt><dd>${escapeTicketValue(center.address || "Address not provided")}</dd></div>
+            <div><dt>Repair pricing</dt><dd>${escapeTicketValue(center.prices || "Price list not provided; contact the center for a quote.")}</dd></div>
+            <div><dt>Phone</dt><dd>${escapeTicketValue(center.phone || "Not provided")}</dd></div>
+            <div><dt>Email</dt><dd>${escapeTicketValue(center.email || "Not provided")}</dd></div>
+          </dl>
+          <button type="button" class="choose-center-btn" data-center-id="${escapeTicketValue(center.id)}">Choose service center</button>
+        </article>
+      `).join("");
+    }
+
+    centerSearch.addEventListener("input", renderServiceCenters);
+    centerGrid.addEventListener("click", event => {
+      const button = event.target.closest("[data-center-id]");
+      if (!button) return;
+      const center = serviceCenters.find(item => item.id === button.dataset.centerId);
+      if (!center) return;
+      localStorage.setItem("selectedServiceCenter", center.name);
+      window.location.href = "customer_ticket.html";
+    });
+
+    renderServiceCenters();
+    getAvailableServiceCenters().then(centers => {
+      serviceCenters = centers;
+      renderServiceCenters();
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <link rel="icon" href="icons/TechShift Logo.png" type="image/png">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ticket Status - TechShift</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="main-header">
+    <div class="logo">TechShift</div>
+    <nav class="nav-icons">
+      <a href="customer_main.html"><img src="icons/HomeIcon.png" alt="Home"></a>
+      <a href="customer_ticket.html"><img src="icons/TicketIcon.png" alt="Create Ticket"></a>
+      <a href="customer_status.html"><img src="icons/StatusIcon.png" alt="Ticket Status"></a>
+      <a href="customer_list.html"><img src="icons/ServiceCenterIcon.png" alt="Service Centers"></a>
+      <a href="service_signup.html"><img src="icons/SignUpIcon.png" alt="Signup"></a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="form-container ticket-status-container">
+      <h1>Check Ticket Status</h1>
+      <form id="statusForm" class="status-search-form">
+        <input type="text" id="ticketIdInput" placeholder="Enter Ticket ID" required>
+        <button type="submit">Search</button>
+      </form>
+      <div id="statusResult" class="ticket-status-result" aria-live="polite"></div>
+    </div>
+  </main>
+
+  <script src="js/app.js"></script>
+  <script>
+    const form = document.getElementById("statusForm");
+    const ticketIdInput = document.getElementById("ticketIdInput");
+    const resultDiv = document.getElementById("statusResult");
+
+    async function showTicketStatus(ticketId) {
+      try {
+        const ticket = await searchTicketById(ticketId);
+        if (ticket) {
+        const products = ticket.products || [{
+          brand: ticket.brand,
+          type: ticket.type,
+          serial: ticket.serial,
+          warranty: ticket.warranty,
+          issue: ticket.issue
+        }];
+        const completionPercentage = Number.isFinite(Number(ticket.completionPercentage))
+          ? Math.min(100, Math.max(0, Number(ticket.completionPercentage)))
+          : ticket.status === "processed" ? 100 : 0;
+        const status = ["pending", "accepted", "forwarded", "rejected", "processed"].includes(ticket.status)
+          ? ticket.status
+          : "pending";
+        resultDiv.innerHTML = `
+          <article class="ticket-status-card">
+            <header class="ticket-status-heading">
+              <div>
+                <p class="ticket-number">Ticket #${escapeTicketValue(ticket.id)}</p>
+                <h2>Repair status</h2>
+              </div>
+              <span class="ticket-status-badge status-${status}">${escapeTicketValue(status)}</span>
+            </header>
+            <section class="preview-section repair-progress-section" aria-labelledby="repairProgressTitle">
+              <div class="repair-progress-heading">
+                <h3 id="repairProgressTitle">Repair completion</h3>
+                <strong>${completionPercentage}%</strong>
+              </div>
+              <progress class="repair-progress-bar" value="${completionPercentage}" max="100" aria-label="Repair completion"></progress>
+              <p>${completionPercentage === 100 ? "Repair complete" : "Repair in progress"}</p>
+            </section>
+            <section class="preview-section" aria-labelledby="customerDetailsTitle">
+              <h3 id="customerDetailsTitle">Customer</h3>
+              <dl class="preview-grid">
+                <div class="preview-field"><dt>Name</dt><dd>${escapeTicketValue(ticket.customerName) || "Not provided"}</dd></div>
+                <div class="preview-field"><dt>Phone</dt><dd>${escapeTicketValue(ticket.phone) || "Not provided"}</dd></div>
+                <div class="preview-field"><dt>Email</dt><dd>${escapeTicketValue(ticket.email) || "Not provided"}</dd></div>
+                <div class="preview-field"><dt>Address</dt><dd>${escapeTicketValue(ticket.address) || "Not provided"}</dd></div>
+              </dl>
+            </section>
+            <section class="preview-section preview-products" aria-labelledby="productsTitle">
+              <h3 id="productsTitle">Products to repair</h3>
+              ${products.map((product, index) => `
+                <article class="preview-product">
+                  <div class="preview-product-heading"><span>Product ${index + 1}</span><h4>${escapeTicketValue(product.brand)} ${escapeTicketValue(product.type)}</h4></div>
+                  <dl class="preview-grid">
+                    <div class="preview-field"><dt>Serial number</dt><dd>${escapeTicketValue(product.serial) || "Not provided"}</dd></div>
+                    <div class="preview-field"><dt>Warranty</dt><dd>${escapeTicketValue(product.warranty) || "Not provided"}</dd></div>
+                    <div class="preview-field preview-issue"><dt>Issue</dt><dd>${escapeTicketValue(product.issue) || "Not provided"}</dd></div>
+                  </dl>
+                </article>
+              `).join("")}
+            </section>
+            <section class="preview-section" aria-labelledby="serviceCenterTitle">
+              <h3 id="serviceCenterTitle">Service center</h3>
+              <dl class="preview-grid">
+                <div class="preview-field"><dt>Selected center</dt><dd>${escapeTicketValue(ticket.serviceCenter) || "Not provided"}</dd></div>
+              </dl>
+            </section>
+            ${ticket.report ? `<section class="preview-section"><h3>Repair report</h3><p>${escapeTicketValue(ticket.report)}</p></section>` : ""}
+            ${ticket.repairCost !== null && ticket.repairCost !== undefined ? `<section class="preview-section"><h3>Repair cost</h3><p>${new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" }).format(ticket.repairCost)}</p></section>` : ""}
+          </article>
+        `;
+        } else {
+          resultDiv.innerHTML = `<p style="color:red;">No ticket found with ID ${escapeTicketValue(ticketId)}</p>`;
+        }
+      } catch (error) {
+        resultDiv.textContent = error.message;
+      }
+    }
+
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      showTicketStatus(ticketIdInput.value);
+    });
+
+    const ticketIdFromLink = new URLSearchParams(window.location.search).get("ticketId");
+    if (ticketIdFromLink) {
+      ticketIdInput.value = ticketIdFromLink;
+      showTicketStatus(ticketIdFromLink);
+    }
+  </script>
+</body>
+</html>

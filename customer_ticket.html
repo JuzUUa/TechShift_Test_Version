@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <link rel="icon" href="icons/TechShift Logo.png" type="image/png">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Create Ticket - TechShift</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="main-header">
+    <div class="logo">TechShift</div>
+    <nav class="nav-icons">
+      <a href="customer_main.html"><img src="icons/HomeIcon.png" alt="Home"></a>
+      <a href="customer_ticket.html"><img src="icons/TicketIcon.png" alt="Create Ticket"></a>
+      <a href="customer_status.html"><img src="icons/StatusIcon.png" alt="Ticket Status"></a>
+      <a href="customer_list.html"><img src="icons/ServiceCenterIcon.png" alt="Service Centers"></a>
+      <a href="service_signup.html"><img src="icons/SignUpIcon.png" alt="Signup"></a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="form-container ticket-form-container">
+      <h1>Create Support Ticket</h1>
+      <form id="ticketForm">
+        <input type="text" name="customerName" placeholder="Your Name" required>
+        <input type="text" name="phone" placeholder="Phone Number" required>
+        <input type="email" name="email" placeholder="Email Address (optional)">
+        <input type="text" name="address" placeholder="Address (optional)">
+        
+        <section class="product-section" aria-labelledby="productDetailsHeading">
+          <div class="section-heading">
+            <h3 id="productDetailsHeading">Product Details</h3>
+            <button type="button" class="add-product-btn" id="addProductBtn">+ Add another product</button>
+          </div>
+          <div id="productList">
+            <fieldset class="product-fields">
+              <legend>Product 1</legend>
+              <input type="text" name="brand" placeholder="Product Brand" aria-label="Product 1 brand" required>
+              <input type="text" name="type" placeholder="Product Type (Laptop, Phone, etc.)" aria-label="Product 1 type" required>
+              <input type="text" name="serial" placeholder="Serial Number (optional)" aria-label="Product 1 serial number">
+              <input type="text" name="warranty" placeholder="Warranty Status (Valid/Voided)" aria-label="Product 1 warranty status" required>
+              <textarea name="issue" placeholder="Describe the issue..." aria-label="Product 1 issue" rows="4" required></textarea>
+            </fieldset>
+          </div>
+        </section>
+
+        <div class="service-center-field">
+          <h3><label for="serviceCenter">Select Service Center</label></h3>
+          <select id="serviceCenter" name="serviceCenter" required>
+            <option value="">-- Choose a Service Center --</option>
+          </select>
+          <div id="selectedCenterDetails" class="selected-center-details" aria-live="polite" hidden></div>
+        </div>
+
+        <button type="submit">Submit Ticket</button>
+      </form>
+    </div>
+  </main>
+
+  <div id="ticketPopup" class="popup ticket-preview-popup" role="dialog" aria-modal="true" aria-labelledby="ticketPreviewTitle">
+    <div class="popup-content ticket-preview-content">
+      <h2 id="ticketPreviewTitle">Review Your Ticket</h2>
+      <div id="ticketPreview"></div>
+      <div class="popup-buttons">
+        <button class="accept-btn" id="confirmTicketBtn">Confirm</button>
+        <button class="close-btn" onclick="closeTicketPopup()">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/app.js"></script>
+  <script>
+    const form = document.getElementById("ticketForm");
+    const productList = document.getElementById("productList");
+    const addProductBtn = document.getElementById("addProductBtn");
+    const serviceCenterSelect = document.getElementById("serviceCenter");
+    const selectedCenterDetails = document.getElementById("selectedCenterDetails");
+    let serviceCenters = getServiceCenterDirectory();
+    const previouslySelectedCenter = localStorage.getItem("selectedServiceCenter");
+
+    function renderSelectedCenterDetails() {
+      const center = serviceCenters.find(item => item.name === serviceCenterSelect.value);
+      selectedCenterDetails.replaceChildren();
+      selectedCenterDetails.hidden = !center;
+      if (!center) return;
+
+      [["Shop address", center.address || "Address not provided"], ["Repair pricing", center.prices || "Price list not provided; contact the center for a quote."], ["Phone", center.phone || "Not provided"], ["Email", center.email || "Not provided"]].forEach(([label, value]) => {
+        const detail = document.createElement("p");
+        const title = document.createElement("strong");
+        title.textContent = `${label}: `;
+        detail.append(title, document.createTextNode(value));
+        selectedCenterDetails.append(detail);
+      });
+    }
+
+    function renderServiceCenterOptions() {
+      serviceCenterSelect.replaceChildren(serviceCenterSelect.options[0]);
+      serviceCenters.forEach(center => {
+        const option = document.createElement("option");
+        option.value = center.name;
+        option.textContent = `${center.name} - ${center.prices || "Price list not provided; ask for a quote."}`;
+        serviceCenterSelect.append(option);
+      });
+      if (serviceCenters.some(center => center.name === previouslySelectedCenter)) {
+        serviceCenterSelect.value = previouslySelectedCenter;
+      }
+      renderSelectedCenterDetails();
+    }
+
+    serviceCenterSelect.addEventListener("change", renderSelectedCenterDetails);
+    renderServiceCenterOptions();
+    getAvailableServiceCenters().then(centers => {
+      serviceCenters = centers;
+      renderServiceCenterOptions();
+    });
+
+    function refreshProductFields() {
+      const productFields = [...productList.querySelectorAll(".product-fields")];
+      productFields.forEach((fieldset, index) => {
+        const productNumber = index + 1;
+        fieldset.querySelector("legend").textContent = `Product ${productNumber}`;
+        fieldset.querySelector('[name="brand"]').setAttribute("aria-label", `Product ${productNumber} brand`);
+        fieldset.querySelector('[name="type"]').setAttribute("aria-label", `Product ${productNumber} type`);
+        fieldset.querySelector('[name="serial"]').setAttribute("aria-label", `Product ${productNumber} serial number`);
+        fieldset.querySelector('[name="warranty"]').setAttribute("aria-label", `Product ${productNumber} warranty status`);
+        fieldset.querySelector('[name="issue"]').setAttribute("aria-label", `Product ${productNumber} issue`);
+
+        let removeButton = fieldset.querySelector(".remove-product-btn");
+        if (productFields.length > 1 && !removeButton) {
+          removeButton = document.createElement("button");
+          removeButton.type = "button";
+          removeButton.className = "remove-product-btn";
+          removeButton.textContent = "Remove product";
+          removeButton.addEventListener("click", () => {
+            fieldset.remove();
+            refreshProductFields();
+          });
+          fieldset.append(removeButton);
+        } else if (productFields.length === 1 && removeButton) {
+          removeButton.remove();
+        }
+      });
+    }
+
+    addProductBtn.addEventListener("click", () => {
+      const productNumber = productList.querySelectorAll(".product-fields").length + 1;
+      const productFields = document.createElement("fieldset");
+      productFields.className = "product-fields";
+      productFields.innerHTML = `
+        <legend>Product ${productNumber}</legend>
+        <input type="text" name="brand" placeholder="Product Brand" aria-label="Product ${productNumber} brand" required>
+        <input type="text" name="type" placeholder="Product Type (Laptop, Phone, etc.)" aria-label="Product ${productNumber} type" required>
+        <input type="text" name="serial" placeholder="Serial Number (optional)" aria-label="Product ${productNumber} serial number">
+        <input type="text" name="warranty" placeholder="Warranty Status (Valid/Voided)" aria-label="Product ${productNumber} warranty status" required>
+        <textarea name="issue" placeholder="Describe the issue..." aria-label="Product ${productNumber} issue" rows="4" required></textarea>
+      `;
+      productList.append(productFields);
+      refreshProductFields();
+      productFields.querySelector('[name="brand"]').focus();
+    });
+
+    form.addEventListener("submit", e => {
+      e.preventDefault();
+      const products = [...productList.querySelectorAll(".product-fields")].map(fieldset => ({
+        brand: fieldset.querySelector('[name="brand"]').value,
+        type: fieldset.querySelector('[name="type"]').value,
+        serial: fieldset.querySelector('[name="serial"]').value,
+        warranty: fieldset.querySelector('[name="warranty"]').value,
+        issue: fieldset.querySelector('[name="issue"]').value
+      }));
+      const data = {
+        customerName: form.customerName.value,
+        phone: form.phone.value,
+        email: form.email.value,
+        address: form.address.value,
+        products,
+        serviceCenter: form.serviceCenter.value,
+        serviceCenterAddress: serviceCenters.find(center => center.name === serviceCenterSelect.value)?.address || "",
+        serviceCenterPrices: serviceCenters.find(center => center.name === serviceCenterSelect.value)?.prices || ""
+      };
+
+      const preview = document.getElementById("ticketPreview");
+      preview.replaceChildren();
+
+      const previewHeading = document.createElement("div");
+      previewHeading.className = "preview-heading";
+      const previewSummary = document.createElement("p");
+      previewSummary.textContent = `${products.length} product${products.length === 1 ? "" : "s"} included in this ticket`;
+      previewHeading.append(previewSummary);
+      preview.append(previewHeading);
+
+      function appendPreviewSection(title, fields) {
+        const section = document.createElement("section");
+        section.className = "preview-section";
+        const heading = document.createElement("h3");
+        heading.textContent = title;
+        const grid = document.createElement("dl");
+        grid.className = "preview-grid";
+        fields.forEach(([label, value, className]) => {
+          const item = document.createElement("div");
+          item.className = className ? `preview-field ${className}` : "preview-field";
+          const term = document.createElement("dt");
+          term.textContent = label;
+          const detail = document.createElement("dd");
+          detail.textContent = value || "Not provided";
+          item.append(term, detail);
+          grid.append(item);
+        });
+        section.append(heading, grid);
+        preview.append(section);
+      }
+
+      appendPreviewSection("Customer", [
+        ["Name", data.customerName],
+        ["Phone", data.phone],
+        ["Email", data.email],
+        ["Address", data.address]
+      ]);
+
+      const productSection = document.createElement("section");
+      productSection.className = "preview-section preview-products";
+      const productsHeading = document.createElement("h3");
+      productsHeading.textContent = "Products to repair";
+      productSection.append(productsHeading);
+      products.forEach((product, index) => {
+        const productCard = document.createElement("article");
+        productCard.className = "preview-product";
+        const productHeading = document.createElement("div");
+        productHeading.className = "preview-product-heading";
+        const productNumber = document.createElement("span");
+        productNumber.textContent = `Product ${index + 1}`;
+        const productName = document.createElement("h4");
+        productName.textContent = `${product.brand} ${product.type}`;
+        productHeading.append(productNumber, productName);
+        const productDetails = document.createElement("dl");
+        productDetails.className = "preview-grid";
+        [["Serial number", product.serial], ["Warranty", product.warranty], ["Issue", product.issue, "preview-issue"]].forEach(([label, value, className]) => {
+          const item = document.createElement("div");
+          item.className = className ? `preview-field ${className}` : "preview-field";
+          const term = document.createElement("dt");
+          term.textContent = label;
+          const detail = document.createElement("dd");
+          detail.textContent = value || "Not provided";
+          item.append(term, detail);
+          productDetails.append(item);
+        });
+        productCard.append(productHeading, productDetails);
+        productSection.append(productCard);
+      });
+      preview.append(productSection);
+
+      appendPreviewSection("Service center", [
+        ["Selected center", data.serviceCenter],
+        ["Shop address", data.serviceCenterAddress],
+        ["Repair pricing", data.serviceCenterPrices]
+      ]);
+      document.getElementById("ticketPopup").style.display = "flex";
+
+      document.getElementById("confirmTicketBtn").onclick = async event => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        try {
+          const result = await createTicket(data);
+          let confirmation = `Ticket created successfully! Your ticket code is ${result.ticket.id}.`;
+          if (result.emailDelivery === "sent") {
+            confirmation += ` A confirmation was sent to ${data.email}.`;
+          } else if (result.emailDelivery === "failed") {
+            confirmation += " The ticket was saved, but its confirmation email could not be sent.";
+          } else {
+            confirmation += " No email was provided, and SMS delivery is not configured.";
+          }
+          alert(confirmation);
+          closeTicketPopup();
+          form.reset();
+          productList.querySelectorAll(".product-fields:not(:first-child)").forEach(fieldset => fieldset.remove());
+          refreshProductFields();
+        } catch (error) {
+          alert(error.message);
+        } finally {
+          button.disabled = false;
+        }
+      };
+    });
+
+    function closeTicketPopup() {
+      document.getElementById("ticketPopup").style.display = "none";
+    }
+  </script>
+</body>
+</html>

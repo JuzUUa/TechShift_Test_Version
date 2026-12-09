@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <link rel="icon" href="icons/TechShift Logo.png" type="image/png">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Service Centers - TechShift</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="service-messages-body">
+  <header class="main-header">
+    <div class="logo">TechShift</div>
+    <nav class="nav-icons">
+      <a href="service_main.html"><img src="icons/HomeIcon.png" alt="Home"></a>
+      <a href="ticket_tabs.html"><img src="icons/TicketIcon.png" alt="Tickets"></a>
+      <a href="service_list.html"><img src="icons/ServiceCenterIcon.png" alt="Service Centers"></a>
+      <a href="service_account.html"><img src="icons/UserIcon.png" alt="Account"></a>
+    </nav>
+  </header>
+
+  <main class="messages-page">
+    <div class="messaging-layout" id="messagingLayout">
+      <aside class="service-sidebar" aria-label="Registered service center chats">
+        <div class="messaging-sidebar-heading">
+          <h1>Chats</h1>
+        </div>
+        <label class="center-search-label" for="centerSearch">Search chats</label>
+        <input class="center-search" id="centerSearch" type="search" placeholder="Search service centers">
+        <ul id="centerList" class="service-center-list" aria-label="Service center conversations"></ul>
+      </aside>
+
+      <section class="chat-workspace" aria-label="Conversation">
+        <header class="conversation-header">
+          <button type="button" class="mobile-chat-back" id="backToChats" aria-label="Back to service center chats">Back</button>
+          <div class="center-avatar conversation-avatar" id="selectedCenterAvatar" aria-hidden="true">?</div>
+          <div class="conversation-heading">
+            <h2 id="selectedCenterName">Select a service center</h2>
+            <p id="selectedCenterMeta">Choose a chat to view the conversation</p>
+          </div>
+        </header>
+        <div id="conversationEmpty" class="conversation-empty">
+          <div class="empty-chat-mark" aria-hidden="true">TS</div>
+          <h2>Your service center messages</h2>
+          <p>Select a registered service center to start a conversation.</p>
+        </div>
+        <div id="conversationMessages" class="conversation-messages" aria-live="polite" hidden></div>
+        <form id="messageForm" class="message-composer" hidden>
+          <label class="visually-hidden" for="messageInput">Write a message</label>
+          <input id="messageInput" name="message" type="text" maxlength="1000" autocomplete="off" placeholder="Message service center..." required>
+          <button type="submit">Send</button>
+        </form>
+      </section>
+    </div>
+  </main>
+
+  <script src="js/auth-client.js"></script>
+  <script>
+    let account = null;
+    let serviceCenters = [];
+    let conversations = [];
+    let selectedCenterId = null;
+    let selectionRequest = 0;
+    let refreshInProgress = false;
+
+    function getCenterInitials(name) {
+      return name.split(/\s+/).filter(Boolean).slice(0, 2).map(word => word[0]).join("").toUpperCase();
+    }
+
+    function renderCenterList() {
+      const centerList = document.getElementById("centerList");
+      const query = document.getElementById("centerSearch").value.trim().toLowerCase();
+      centerList.replaceChildren();
+      const visibleCenters = serviceCenters.filter(center => center.name.toLowerCase().includes(query));
+
+      if (!visibleCenters.length) {
+        const empty = document.createElement("li");
+        empty.className = "center-list-empty";
+        empty.textContent = serviceCenters.length ? "No service centers found." : "No other registered service centers are available yet.";
+        centerList.append(empty);
+        return;
+      }
+
+      visibleCenters.forEach(center => {
+        const item = document.createElement("li");
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "center-chathead";
+        button.classList.toggle("active", center.id === selectedCenterId);
+        button.setAttribute("aria-pressed", String(center.id === selectedCenterId));
+
+        const avatar = document.createElement("span");
+        avatar.className = "center-avatar";
+        avatar.setAttribute("aria-hidden", "true");
+        if (center.image) {
+          const image = document.createElement("img");
+          image.src = center.image;
+          image.alt = "";
+          avatar.append(image);
+        } else {
+          avatar.textContent = getCenterInitials(center.name);
+        }
+
+        const details = document.createElement("span");
+        details.className = "center-chathead-details";
+        const name = document.createElement("span");
+        name.className = "center-chathead-name";
+        name.textContent = center.name;
+        const preview = document.createElement("span");
+        preview.className = "center-chathead-preview";
+        const conversation = conversations.find(item => item.peer.id === center.id);
+        preview.textContent = conversation?.lastMessage
+          ? `${conversation.lastSenderAccountId === account.id ? "You: " : ""}${conversation.lastMessage}`
+          : "Start a conversation";
+        details.append(name, preview);
+        button.append(avatar, details);
+        button.addEventListener("click", () => selectCenter(center, true));
+        item.append(button);
+        centerList.append(item);
+      });
+    }
+
+    function renderConversation(center, messages) {
+      const messageArea = document.getElementById("conversationMessages");
+      const emptyState = document.getElementById("conversationEmpty");
+      const messageForm = document.getElementById("messageForm");
+      messageArea.replaceChildren();
+      emptyState.hidden = messages.length > 0;
+      messageArea.hidden = messages.length === 0;
+      messageForm.hidden = false;
+      if (!messages.length) emptyState.querySelector("p").textContent = "No messages yet. Send a message to begin.";
+
+      messages.forEach(message => {
+        const row = document.createElement("div");
+        row.className = `message-row ${message.senderAccountId === account.id ? "sent" : "received"}`;
+        row.dataset.messageId = message.id;
+        const bubble = document.createElement("p");
+        bubble.className = "message-bubble";
+        bubble.textContent = message.text;
+        const time = document.createElement("time");
+        time.className = "message-time";
+        const createdAt = new Date(message.createdAt);
+        time.dateTime = Number.isNaN(createdAt.getTime()) ? "" : createdAt.toISOString();
+        time.textContent = Number.isNaN(createdAt.getTime()) ? "" : createdAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+        row.append(bubble, time);
+        messageArea.append(row);
+      });
+      messageArea.scrollTop = messageArea.scrollHeight;
+    }
+
+    async function selectCenter(center, showMobileChat = false) {
+      const requestId = ++selectionRequest;
+      selectedCenterId = center.id;
+      document.getElementById("selectedCenterName").textContent = center.name;
+      document.getElementById("selectedCenterMeta").textContent = [center.email, center.phone].filter(Boolean).join(" · ") || "Service center";
+      const avatar = document.getElementById("selectedCenterAvatar");
+      avatar.replaceChildren();
+      if (center.image) {
+        const image = document.createElement("img");
+        image.src = center.image;
+        image.alt = "";
+        avatar.append(image);
+      } else {
+        avatar.textContent = getCenterInitials(center.name);
+      }
+      const messageForm = document.getElementById("messageForm");
+      messageForm.hidden = false;
+      document.getElementById("conversationEmpty").hidden = false;
+      document.getElementById("conversationEmpty").querySelector("p").textContent = "Loading messages…";
+      document.getElementById("conversationMessages").hidden = true;
+      renderCenterList();
+      if (showMobileChat) document.getElementById("messagingLayout").classList.add("mobile-chat-active");
+      try {
+        const result = await TechShiftApi.request(`/api/messages/${encodeURIComponent(center.id)}`);
+        if (requestId !== selectionRequest) return;
+        document.getElementById("selectedCenterMeta").textContent = [result.peer.email, result.peer.phone].filter(Boolean).join(" · ") || "Service center";
+        renderConversation(center, result.messages);
+      } catch (error) {
+        if (requestId !== selectionRequest) return;
+        document.getElementById("selectedCenterMeta").textContent = error.message;
+        document.getElementById("conversationEmpty").querySelector("p").textContent = "Could not load this conversation.";
+        document.getElementById("conversationMessages").hidden = true;
+        messageForm.hidden = true;
+      }
+    }
+
+    document.getElementById("centerSearch").addEventListener("input", renderCenterList);
+    document.getElementById("messageForm").addEventListener("submit", async event => {
+      event.preventDefault();
+      const messageInput = document.getElementById("messageInput");
+      const text = messageInput.value.trim();
+      if (!selectedCenterId || !text) return;
+      const sendButton = document.querySelector("#messageForm button");
+      sendButton.disabled = true;
+      messageInput.disabled = true;
+      try {
+        await TechShiftApi.request(`/api/messages/${encodeURIComponent(selectedCenterId)}`, {
+          method: "POST",
+          body: JSON.stringify({ text })
+        });
+        messageInput.value = "";
+        const selectedCenter = serviceCenters.find(center => center.id === selectedCenterId);
+        await selectCenter(selectedCenter);
+        const result = await TechShiftApi.request("/api/messages");
+        conversations = result.conversations;
+        renderCenterList();
+        messageInput.focus();
+      } catch (error) {
+        document.getElementById("selectedCenterMeta").textContent = error.message;
+      } finally {
+        sendButton.disabled = false;
+        messageInput.disabled = false;
+      }
+    });
+    document.getElementById("backToChats").addEventListener("click", () => {
+      document.getElementById("messagingLayout").classList.remove("mobile-chat-active");
+    });
+
+    async function refreshMessaging() {
+      if (!account || document.hidden || refreshInProgress) return;
+      refreshInProgress = true;
+      try {
+        const conversationResult = await TechShiftApi.request("/api/messages");
+        conversations = conversationResult.conversations;
+        renderCenterList();
+        const center = serviceCenters.find(item => item.id === selectedCenterId);
+        if (center) {
+          const result = await TechShiftApi.request(`/api/messages/${encodeURIComponent(center.id)}`);
+          if (center.id === selectedCenterId) {
+            const messageArea = document.getElementById("conversationMessages");
+            const latestDisplayedId = messageArea.lastElementChild?.dataset.messageId;
+            const latestSavedMessage = result.messages[result.messages.length - 1];
+            if (latestSavedMessage && latestSavedMessage.id !== latestDisplayedId) {
+              const wasAtBottom = messageArea.scrollHeight - messageArea.scrollTop - messageArea.clientHeight < 40;
+              const previousScrollTop = messageArea.scrollTop;
+              renderConversation(center, result.messages);
+              if (!wasAtBottom) messageArea.scrollTop = previousScrollTop;
+            }
+          }
+        }
+      } catch (error) {
+        if (error.message === "Please log in again.") {
+          TechShiftApi.clearSession();
+          sessionStorage.setItem("serviceCenterAfterLogin", "service_list.html");
+          window.location.href = "service_login.html";
+        } else {
+          document.getElementById("selectedCenterMeta").textContent = error.message;
+        }
+      } finally {
+        refreshInProgress = false;
+      }
+    }
+
+    async function initializeMessaging() {
+      if (!sessionStorage.getItem("serviceCenterToken")) {
+        sessionStorage.setItem("serviceCenterAfterLogin", "service_list.html");
+        window.location.href = "service_login.html";
+        return;
+      }
+      try {
+        const accountResult = await TechShiftApi.request("/api/account");
+        account = accountResult.account;
+        const [centerResult, conversationResult] = await Promise.all([
+          TechShiftApi.request("/api/service-centers"),
+          TechShiftApi.request("/api/messages")
+        ]);
+        serviceCenters = centerResult.serviceCenters
+          .filter(center => center.id !== account.id)
+          .map(center => ({
+            id: center.id,
+            name: center.storeName,
+            address: center.address,
+            phone: center.phone,
+            email: center.email,
+            prices: center.prices
+          }));
+        conversations = conversationResult.conversations;
+        renderCenterList();
+        if (serviceCenters.length) {
+          await selectCenter(serviceCenters[0]);
+        } else {
+          document.getElementById("conversationEmpty").querySelector("p").textContent =
+            "Other service centers will appear here after they create an account.";
+        }
+        window.setInterval(refreshMessaging, 5000);
+      } catch (error) {
+        if (error.message === "Please log in again.") {
+          TechShiftApi.clearSession();
+          sessionStorage.setItem("serviceCenterAfterLogin", "service_list.html");
+          window.location.href = "service_login.html";
+          return;
+        }
+        document.getElementById("selectedCenterMeta").textContent = error.message;
+        document.getElementById("conversationEmpty").querySelector("p").textContent =
+          "Could not load service-center messaging.";
+      }
+    }
+
+    initializeMessaging();
+  </script>
+</body>
+</html>

@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <link rel="icon" href="icons/TechShift Logo.png" type="image/png">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Service Center Login - TechShift</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="main-header">
+    <div class="logo">TechShift</div>
+    <nav class="nav-icons">
+      <a href="customer_main.html"><img src="icons/HomeIcon.png" alt="Home"></a>
+      <a href="service_login.html"><img src="icons/GearIcon.png" alt="Login"></a>
+      <a href="service_signup.html"><img src="icons/SignUpIcon.png" alt="Signup"></a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="form-container">
+      <h1>Service Center Login</h1>
+      <form id="loginForm">
+        <input type="text" name="storeName" placeholder="Store Name" autocomplete="username" required>
+        <input type="password" name="password" placeholder="Password" autocomplete="current-password" required>
+        <button type="submit">Login</button>
+      </form>
+      <p style="margin-top:10px; text-align:center;">
+        <button type="button" id="forgotPasswordButton">Forgot password?</button>
+      </p>
+      <p id="loginMessage" class="auth-message" role="status" aria-live="polite"></p>
+      <p style="margin-top:10px; text-align:center;">
+        Don’t have an account? <a href="service_signup.html">Sign up here</a>
+      </p>
+      <form id="otpForm" class="otp-form" hidden>
+        <h2>Verify your login</h2>
+        <p id="otpDestination"></p>
+        <input type="text" id="otpInput" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="6-digit code" autocomplete="one-time-code" required>
+        <button type="submit">Verify and log in</button>
+      </form>
+      <form id="resetRequestForm" class="otp-form" hidden>
+        <h2>Reset your password</h2>
+        <p>Enter your service-center store name. A reset code will be sent to the email on the account.</p>
+        <input type="text" name="storeName" placeholder="Store Name" autocomplete="username" required>
+        <button type="submit">Send reset code</button>
+        <button type="button" id="cancelPasswordReset">Back to login</button>
+      </form>
+      <form id="resetVerifyForm" class="otp-form" hidden>
+        <h2>Choose a new password</h2>
+        <p id="resetDestination"></p>
+        <input type="text" id="resetCode" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="6-digit code" autocomplete="one-time-code" required>
+        <input type="password" id="newPassword" placeholder="New password (at least 8 characters)" minlength="8" autocomplete="new-password" required>
+        <input type="password" id="confirmNewPassword" placeholder="Confirm new password" minlength="8" autocomplete="new-password" required>
+        <button type="submit">Reset password</button>
+      </form>
+    </div>
+  </main>
+
+  <script src="js/auth-client.js"></script>
+  <script>
+    const form = document.getElementById("loginForm");
+    const otpForm = document.getElementById("otpForm");
+    const resetRequestForm = document.getElementById("resetRequestForm");
+    const resetVerifyForm = document.getElementById("resetVerifyForm");
+    const loginMessage = document.getElementById("loginMessage");
+    let challengeId = "";
+
+    function redirectAfterLogin() {
+      const destination = sessionStorage.getItem("serviceCenterAfterLogin");
+      sessionStorage.removeItem("serviceCenterAfterLogin");
+      window.location.href = destination === "service_list.html" ? destination : "service_main.html";
+    }
+
+    document.getElementById("forgotPasswordButton").addEventListener("click", () => {
+      loginMessage.textContent = "";
+      form.hidden = true;
+      otpForm.hidden = true;
+      resetRequestForm.hidden = false;
+      resetRequestForm.storeName.value = form.storeName.value;
+      resetRequestForm.storeName.focus();
+    });
+
+    document.getElementById("cancelPasswordReset").addEventListener("click", () => {
+      resetRequestForm.hidden = true;
+      resetVerifyForm.hidden = true;
+      form.hidden = false;
+      loginMessage.textContent = "";
+    });
+
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      loginMessage.textContent = "";
+      try {
+        const result = await TechShiftApi.request("/api/auth/login", {
+          method: "POST",
+          body: JSON.stringify({ storeName: form.storeName.value, password: form.password.value })
+        });
+        challengeId = result.challengeId;
+        form.hidden = true;
+        otpForm.hidden = false;
+        document.getElementById("otpDestination").textContent = `Code sent to ${result.maskedDestination} by ${result.channel.toUpperCase()}.`;
+        document.getElementById("otpInput").focus();
+      } catch (error) {
+        loginMessage.textContent = error.message;
+      }
+    });
+
+    otpForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      loginMessage.textContent = "";
+      try {
+        const result = await TechShiftApi.request("/api/auth/verify", {
+          method: "POST",
+          body: JSON.stringify({ challengeId, code: document.getElementById("otpInput").value })
+        });
+        TechShiftApi.saveSession(result);
+        redirectAfterLogin();
+      } catch (error) {
+        loginMessage.textContent = error.message;
+      }
+    });
+
+    resetRequestForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      loginMessage.textContent = "";
+      try {
+        const result = await TechShiftApi.request("/api/auth/password-reset", {
+          method: "POST",
+          body: JSON.stringify({ storeName: resetRequestForm.storeName.value })
+        });
+        challengeId = result.challengeId;
+        resetRequestForm.hidden = true;
+        resetVerifyForm.hidden = false;
+        document.getElementById("resetDestination").textContent = `Code sent to ${result.maskedDestination} by email.`;
+        document.getElementById("resetCode").focus();
+      } catch (error) {
+        loginMessage.textContent = error.message;
+      }
+    });
+
+    resetVerifyForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      loginMessage.textContent = "";
+      if (document.getElementById("newPassword").value !== document.getElementById("confirmNewPassword").value) {
+        loginMessage.textContent = "The passwords do not match.";
+        return;
+      }
+      try {
+        await TechShiftApi.request("/api/auth/password-reset/verify", {
+          method: "POST",
+          body: JSON.stringify({
+            challengeId,
+            code: document.getElementById("resetCode").value,
+            password: document.getElementById("newPassword").value
+          })
+        });
+        form.storeName.value = resetRequestForm.storeName.value;
+        form.password.value = "";
+        resetVerifyForm.reset();
+        resetVerifyForm.hidden = true;
+        form.hidden = false;
+        loginMessage.textContent = "Password updated. Log in with your new password.";
+        form.password.focus();
+      } catch (error) {
+        loginMessage.textContent = error.message;
+      }
+    });
+  </script>
+</body>
+</html>

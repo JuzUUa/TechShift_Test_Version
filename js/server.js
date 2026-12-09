@@ -25,7 +25,7 @@ import {
 
 const app = express();
 const port = Number(process.env.PORT) || 3000;
-const publicBaseUrl = process.env.PUBLIC_BASE_URL || `http://localhost:${port}`;
+const publicBaseUrl = process.env.PUBLIC_BASE_URL || process.env.RENDER_EXTERNAL_URL || `http://localhost:${port}`;
 const scrypt = promisify(scryptCallback);
 const projectDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const verifications = new Map();
@@ -120,7 +120,7 @@ async function requireSession(req, res, next) {
 
 app.get("/api/health", async (req, res) => {
   await pool.query("SELECT 1");
-  res.json({ status: "ok", service: "TechShift API", storage: "mysql" });
+  res.json({ status: "ok", service: "TechShift API", storage: "postgres" });
 });
 
 app.get("/api/service-centers", async (req, res) => {
@@ -269,7 +269,7 @@ app.post("/api/auth/verify", async (req, res) => {
     try {
       await insertAccount(verification.account);
     } catch (error) {
-      if (error.code === "ER_DUP_ENTRY") {
+      if (error.code === "23505") {
         return res.status(409).json({ error: "An account with that store name or email already exists." });
       }
       throw error;
@@ -302,7 +302,7 @@ app.put("/api/account", requireSession, async (req, res) => {
   try {
     await updateAccount(req.account);
   } catch (error) {
-    if (error.code === "ER_DUP_ENTRY") {
+    if (error.code === "23505") {
       return res.status(409).json({ error: "That store name or email is already in use." });
     }
     throw error;
@@ -485,7 +485,7 @@ try {
   await initializeDatabase();
   app.listen(port, () => console.log(`TechShift API running at http://localhost:${port}`));
 } catch (error) {
-  console.error("Could not connect to MySQL. Check MYSQL_HOST, MYSQL_PORT, MYSQL_USER, MYSQL_PASSWORD, and MYSQL_DATABASE.", error.message);
+  console.error("Could not connect to PostgreSQL. Check DATABASE_URL or PGHOST, PGPORT, PGUSER, PGPASSWORD, and PGDATABASE.", error.message);
   await pool.end();
   process.exitCode = 1;
 }

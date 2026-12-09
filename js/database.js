@@ -1,40 +1,52 @@
-import mysql from "mysql2/promise";
+import pg from "pg";
 import { randomUUID } from "node:crypto";
 
-const databaseName = process.env.MYSQL_DATABASE || "techshift";
-if (!/^[A-Za-z0-9_]+$/.test(databaseName)) {
-  throw new Error("MYSQL_DATABASE may contain only letters, numbers, and underscores.");
-}
+const { Pool } = pg;
+const pool = new Pool(process.env.DATABASE_URL
+  ? { connectionString: process.env.DATABASE_URL, max: 10 }
+  : {
+      host: process.env.PGHOST || "localhost",
+      port: Number(process.env.PGPORT) || 5432,
+      user: process.env.PGUSER || "postgres",
+      password: process.env.PGPASSWORD || "",
+      database: process.env.PGDATABASE || "techshift",
+      max: 10
+    });
 
-export const pool = mysql.createPool({
-  host: process.env.MYSQL_HOST || "localhost",
-  port: Number(process.env.MYSQL_PORT) || 3306,
-  user: process.env.MYSQL_USER || "root",
-  password: process.env.MYSQL_PASSWORD || "",
-  database: databaseName,
-  waitForConnections: true,
-  connectionLimit: 10,
-  charset: "utf8mb4"
-});
+export { pool };
+
+async function queryRows(text, values = []) {
+  const result = await pool.query(text, values);
+  return result.rows;
+}
 
 export async function initializeDatabase() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS service_accounts (
-      id CHAR(36) PRIMARY KEY,
-      store_name VARCHAR(160) NOT NULL UNIQUE,
+      id VARCHAR(36) PRIMARY KEY,
+      store_name VARCHAR(160) NOT NULL,
       address VARCHAR(500) NOT NULL,
-      email VARCHAR(254) NOT NULL UNIQUE,
+      email VARCHAR(254) NOT NULL,
       phone VARCHAR(32) NOT NULL,
       prices TEXT NOT NULL,
-      verification_channel ENUM('email', 'sms') NOT NULL,
+      verification_channel VARCHAR(5) NOT NULL CHECK (verification_channel IN ('email', 'sms')),
       password_salt CHAR(32) NOT NULL,
       password_hash CHAR(128) NOT NULL,
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    )
+  `);
+  await pool.query(`
+    CREATE UNIQUE INDEX IF NOT EXISTS service_accounts_store_name_lower_key
+      ON service_accounts (lower(store_name))
+  `);
+  await pool.query(`
+    CREATE UNIQUE INDEX IF NOT EXISTS service_accounts_email_lower_key
+      ON service_accounts (lower(email))
   `);
   await pool.query(`
     CREATE TABLE IF NOT EXISTS tickets (
-      id CHAR(13) PRIMARY KEY,
+      id VARCHAR(13) PRIMARY KEY,
+      service_account_id VARCHAR(36) NULL REFERENCES service_accounts(id),
       customer_name VARCHAR(160) NOT NULL,
       phone VARCHAR(32) NOT NULL,
       email VARCHAR(254) NOT NULL DEFAULT '',
@@ -42,126 +54,107 @@ export async function initializeDatabase() {
       service_center VARCHAR(160) NOT NULL,
       service_center_address VARCHAR(500) NOT NULL DEFAULT '',
       service_center_prices TEXT NOT NULL,
-      status ENUM('pending', 'accepted', 'forwarded', 'rejected', 'processed') NOT NULL DEFAULT 'pending',
-      completion_percentage TINYINT UNSIGNED NOT NULL DEFAULT 0,
+      status VARCHAR(16) NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'accepted', 'forwarded', 'rejected', 'processed')),
+      completion_percentage SMALLINT NOT NULL DEFAULT 0
+        CHECK (completion_percentage BETWEEN 0 AND 100),
       reason VARCHAR(1000) NULL,
       report TEXT NULL,
       repair_cost DECIMAL(12,2) NULL,
-      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      INDEX tickets_service_center_status (service_center, status)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+  await pool.query(`
+    CREATE INDEX IF NOT EXISTS tickets_service_center_status
+      ON tickets (service_center, status)
+  `);
+  await pool.query(`
+    CREATE INDEX IF NOT EXISTS tickets_service_account_status
+      ON tickets (service_account_id, status)
   `);
   await pool.query(`
     CREATE TABLE IF NOT EXISTS ticket_products (
-      ticket_id CHAR(13) NOT NULL,
-      position TINYINT UNSIGNED NOT NULL,
+      ticket_id VARCHAR(13) NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+      position SMALLINT NOT NULL CHECK (position >= 0),
       brand VARCHAR(100) NOT NULL,
       type VARCHAR(100) NOT NULL,
       serial VARCHAR(100) NOT NULL DEFAULT '',
       warranty VARCHAR(100) NOT NULL,
       issue VARCHAR(2000) NOT NULL,
-      PRIMARY KEY (ticket_id, position),
-      CONSTRAINT ticket_products_ticket_fk FOREIGN KEY (ticket_id)
-        REFERENCES tickets(id) ON DELETE CASCADE
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+      PRIMARY KEY (ticket_id, position)
+    )
   `);
   await pool.query(`
     CREATE TABLE IF NOT EXISTS ticket_status (
-      ticket_id CHAR(13) NOT NULL,
+      ticket_id VARCHAR(13) PRIMARY KEY REFERENCES tickets(id) ON DELETE CASCADE,
       customer_name VARCHAR(160) NOT NULL,
       phone VARCHAR(32) NOT NULL,
       email VARCHAR(254) NOT NULL DEFAULT '',
       service_center VARCHAR(160) NOT NULL,
-      current_status ENUM('pending', 'accepted', 'forwarded', 'rejected', 'processed') NOT NULL DEFAULT 'pending',
-      completion_percentage TINYINT UNSIGNED NOT NULL DEFAULT 0,
-      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-      status_message VARCHAR(1000) NULL,
-      PRIMARY KEY (ticket_id),
-      CONSTRAINT ticket_status_ticket_fk FOREIGN KEY (ticket_id)
-        REFERENCES tickets(id) ON DELETE CASCADE
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+      current_status VARCHAR(16) NOT NULL DEFAULT 'pending'
+        CHECK (current_status IN ('pending', 'accepted', 'forwarded', 'rejected', 'processed')),
+      completion_percentage SMALLINT NOT NULL DEFAULT 0
+        CHECK (completion_percentage BETWEEN 0 AND 100),
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      status_message VARCHAR(1000) NULL
+    )
   `);
   await pool.query(`
     CREATE TABLE IF NOT EXISTS ticket_manage (
-      ticket_id CHAR(13) NOT NULL,
-      service_account_id CHAR(36) NULL,
+      ticket_id VARCHAR(13) NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+      service_account_id VARCHAR(36) NULL REFERENCES service_accounts(id) ON DELETE SET NULL,
       assigned_service_center VARCHAR(160) NOT NULL,
-      manage_action ENUM('accept', 'reject', 'forward', 'process', 'close') NOT NULL,
+      manage_action VARCHAR(8) NOT NULL CHECK (manage_action IN ('accept', 'reject', 'forward', 'process', 'close')),
       reason VARCHAR(1000) NULL,
       report TEXT NULL,
       repair_cost DECIMAL(12,2) NULL,
-      completion_percentage TINYINT UNSIGNED NOT NULL DEFAULT 0,
+      completion_percentage SMALLINT NOT NULL DEFAULT 0
+        CHECK (completion_percentage BETWEEN 0 AND 100),
       managed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
       managed_by VARCHAR(160) NOT NULL,
-      PRIMARY KEY (ticket_id, managed_at),
-      CONSTRAINT ticket_manage_ticket_fk FOREIGN KEY (ticket_id)
-        REFERENCES tickets(id) ON DELETE CASCADE,
-      CONSTRAINT ticket_manage_account_fk FOREIGN KEY (service_account_id)
-        REFERENCES service_accounts(id) ON DELETE SET NULL
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+      PRIMARY KEY (ticket_id, managed_at)
+    )
   `);
   await pool.query(`
     CREATE TABLE IF NOT EXISTS service_center_conversations (
-      id CHAR(36) PRIMARY KEY,
-      participant_one_id CHAR(36) NOT NULL,
-      participant_two_id CHAR(36) NOT NULL,
-      created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-      updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-      UNIQUE KEY service_center_conversations_participants (participant_one_id, participant_two_id),
-      INDEX service_center_conversations_updated (participant_one_id, updated_at),
-      INDEX service_center_conversations_participant_two (participant_two_id, updated_at),
-      CONSTRAINT service_center_conversations_one_fk FOREIGN KEY (participant_one_id)
-        REFERENCES service_accounts(id) ON DELETE CASCADE,
-      CONSTRAINT service_center_conversations_two_fk FOREIGN KEY (participant_two_id)
-        REFERENCES service_accounts(id) ON DELETE CASCADE
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+      id VARCHAR(36) PRIMARY KEY,
+      participant_one_id VARCHAR(36) NOT NULL REFERENCES service_accounts(id) ON DELETE CASCADE,
+      participant_two_id VARCHAR(36) NOT NULL REFERENCES service_accounts(id) ON DELETE CASCADE,
+      created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT service_center_conversations_participants
+        UNIQUE (participant_one_id, participant_two_id)
+    )
+  `);
+  await pool.query(`
+    CREATE INDEX IF NOT EXISTS service_center_conversations_updated
+      ON service_center_conversations (participant_one_id, updated_at)
+  `);
+  await pool.query(`
+    CREATE INDEX IF NOT EXISTS service_center_conversations_participant_two
+      ON service_center_conversations (participant_two_id, updated_at)
   `);
   await pool.query(`
     CREATE TABLE IF NOT EXISTS service_center_messages (
-      id CHAR(36) PRIMARY KEY,
-      conversation_id CHAR(36) NOT NULL,
-      sender_account_id CHAR(36) NOT NULL,
-      message_text VARCHAR(1000) NOT NULL,
-      created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-      INDEX service_center_messages_conversation_time (conversation_id, created_at, id),
-      CONSTRAINT service_center_messages_conversation_fk FOREIGN KEY (conversation_id)
+      id VARCHAR(36) PRIMARY KEY,
+      conversation_id VARCHAR(36) NOT NULL
         REFERENCES service_center_conversations(id) ON DELETE CASCADE,
-      CONSTRAINT service_center_messages_sender_fk FOREIGN KEY (sender_account_id)
-        REFERENCES service_accounts(id) ON DELETE CASCADE
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+      sender_account_id VARCHAR(36) NOT NULL REFERENCES service_accounts(id) ON DELETE CASCADE,
+      message_text VARCHAR(1000) NOT NULL,
+      created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )
   `);
-  const [costColumn] = await pool.query("SHOW COLUMNS FROM tickets LIKE 'repair_cost'");
-  if (!costColumn.length) {
-    await pool.query("ALTER TABLE tickets ADD COLUMN repair_cost DECIMAL(12,2) NULL AFTER report");
-  }
-  const [serviceAccountColumn] = await pool.query("SHOW COLUMNS FROM tickets LIKE 'service_account_id'");
-  if (!serviceAccountColumn.length) {
-    await pool.query("ALTER TABLE tickets ADD COLUMN service_account_id CHAR(36) NULL AFTER id");
-  }
+  await pool.query(`
+    CREATE INDEX IF NOT EXISTS service_center_messages_conversation_time_order
+      ON service_center_messages (conversation_id, created_at, id)
+  `);
   await pool.query(`
     UPDATE tickets AS ticket
-    INNER JOIN service_accounts AS account ON account.store_name = ticket.service_center
-    SET ticket.service_account_id = account.id
-    WHERE ticket.service_account_id IS NULL
+    SET service_account_id = account.id
+    FROM service_accounts AS account
+    WHERE lower(account.store_name) = lower(ticket.service_center)
+      AND ticket.service_account_id IS NULL
   `);
-
-  const [serviceAccountIndex] = await pool.query("SHOW INDEX FROM tickets WHERE Key_name = 'tickets_service_account_status'");
-  if (!serviceAccountIndex.length) {
-    await pool.query("ALTER TABLE tickets ADD INDEX tickets_service_account_status (service_account_id, status)");
-  }
-
-  const [serviceAccountConstraint] = await pool.execute(`
-    SELECT CONSTRAINT_NAME FROM information_schema.KEY_COLUMN_USAGE
-    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tickets'
-      AND CONSTRAINT_NAME = 'tickets_service_account_fk'
-    LIMIT 1
-  `);
-  if (!serviceAccountConstraint.length) {
-    await pool.query(`
-      ALTER TABLE tickets ADD CONSTRAINT tickets_service_account_fk
-      FOREIGN KEY (service_account_id) REFERENCES service_accounts(id)
-    `);
-  }
 }
 
 function accountFromRow(row) {
@@ -180,17 +173,17 @@ function accountFromRow(row) {
 }
 
 export async function findAccountByStoreName(storeName) {
-  const [rows] = await pool.execute("SELECT * FROM service_accounts WHERE store_name = ? LIMIT 1", [storeName]);
+  const rows = await queryRows("SELECT * FROM service_accounts WHERE lower(store_name) = lower($1) LIMIT 1", [storeName]);
   return accountFromRow(rows[0]);
 }
 
 export async function findAccountById(id) {
-  const [rows] = await pool.execute("SELECT * FROM service_accounts WHERE id = ? LIMIT 1", [id]);
+  const rows = await queryRows("SELECT * FROM service_accounts WHERE id = $1 LIMIT 1", [id]);
   return accountFromRow(rows[0]);
 }
 
 export async function listServiceCenters() {
-  const [rows] = await pool.execute(`
+  const rows = await queryRows(`
     SELECT id, store_name, address, email, phone, prices, verification_channel
     FROM service_accounts ORDER BY store_name
   `);
@@ -205,14 +198,14 @@ function orderedParticipants(accountId, peerAccountId) {
 
 async function getOrCreateConversation(accountId, peerAccountId) {
   const [participantOneId, participantTwoId] = orderedParticipants(accountId, peerAccountId);
-  await pool.execute(`
+  await pool.query(`
     INSERT INTO service_center_conversations (id, participant_one_id, participant_two_id)
-    VALUES (?, ?, ?)
-    ON DUPLICATE KEY UPDATE updated_at = updated_at
+    VALUES ($1, $2, $3)
+    ON CONFLICT (participant_one_id, participant_two_id) DO NOTHING
   `, [randomUUID(), participantOneId, participantTwoId]);
-  const [rows] = await pool.execute(`
+  const rows = await queryRows(`
     SELECT id FROM service_center_conversations
-    WHERE participant_one_id = ? AND participant_two_id = ?
+    WHERE participant_one_id = $1 AND participant_two_id = $2
     LIMIT 1
   `, [participantOneId, participantTwoId]);
   if (!rows.length) throw new Error("Could not create or retrieve the conversation.");
@@ -220,7 +213,7 @@ async function getOrCreateConversation(accountId, peerAccountId) {
 }
 
 export async function getConversationsForAccount(accountId) {
-  const [rows] = await pool.execute(`
+  const rows = await queryRows(`
     SELECT
       conversation.id AS conversation_id,
       peer.id AS peer_id,
@@ -235,16 +228,19 @@ export async function getConversationsForAccount(accountId) {
       latest.sender_account_id AS last_sender_account_id
     FROM service_center_conversations AS conversation
     INNER JOIN service_accounts AS peer
-      ON peer.id = IF(conversation.participant_one_id = ?, conversation.participant_two_id, conversation.participant_one_id)
+      ON peer.id = CASE
+        WHEN conversation.participant_one_id = $1 THEN conversation.participant_two_id
+        ELSE conversation.participant_one_id
+      END
     LEFT JOIN service_center_messages AS latest ON latest.id = (
       SELECT message.id FROM service_center_messages AS message
       WHERE message.conversation_id = conversation.id
       ORDER BY message.created_at DESC, message.id DESC
       LIMIT 1
     )
-    WHERE conversation.participant_one_id = ? OR conversation.participant_two_id = ?
+    WHERE conversation.participant_one_id = $1 OR conversation.participant_two_id = $1
     ORDER BY conversation.updated_at DESC, conversation.id
-  `, [accountId, accountId, accountId]);
+  `, [accountId]);
   return rows.map(row => ({
     id: row.conversation_id,
     peer: {
@@ -264,11 +260,11 @@ export async function getConversationsForAccount(accountId) {
 
 export async function getMessagesBetweenAccounts(accountId, peerAccountId) {
   const [participantOneId, participantTwoId] = orderedParticipants(accountId, peerAccountId);
-  const [rows] = await pool.execute(`
+  const rows = await queryRows(`
     SELECT message.id, message.sender_account_id, message.message_text, message.created_at
     FROM service_center_messages AS message
     INNER JOIN service_center_conversations AS conversation ON conversation.id = message.conversation_id
-    WHERE conversation.participant_one_id = ? AND conversation.participant_two_id = ?
+    WHERE conversation.participant_one_id = $1 AND conversation.participant_two_id = $2
     ORDER BY message.created_at, message.id
   `, [participantOneId, participantTwoId]);
   return rows.map(row => ({
@@ -281,27 +277,27 @@ export async function getMessagesBetweenAccounts(accountId, peerAccountId) {
 
 export async function insertServiceCenterMessage(accountId, peerAccountId, text) {
   const conversationId = await getOrCreateConversation(accountId, peerAccountId);
-  const connection = await pool.getConnection();
+  const client = await pool.connect();
   const message = { id: randomUUID(), senderAccountId: accountId, text };
   try {
-    await connection.beginTransaction();
-    await connection.execute(`
+    await client.query("BEGIN");
+    await client.query(`
       INSERT INTO service_center_messages (id, conversation_id, sender_account_id, message_text)
-      VALUES (?, ?, ?, ?)
+      VALUES ($1, $2, $3, $4)
     `, [message.id, conversationId, message.senderAccountId, message.text]);
-    await connection.execute(`
-      UPDATE service_center_conversations SET updated_at = CURRENT_TIMESTAMP(3) WHERE id = ?
+    await client.query(`
+      UPDATE service_center_conversations SET updated_at = CURRENT_TIMESTAMP(3) WHERE id = $1
     `, [conversationId]);
-    await connection.commit();
+    await client.query("COMMIT");
   } catch (error) {
-    await connection.rollback();
+    await client.query("ROLLBACK");
     throw error;
   } finally {
-    connection.release();
+    client.release();
   }
-  const [rows] = await pool.execute(`
+  const rows = await queryRows(`
     SELECT id, sender_account_id, message_text, created_at
-    FROM service_center_messages WHERE id = ? LIMIT 1
+    FROM service_center_messages WHERE id = $1 LIMIT 1
   `, [message.id]);
   const row = rows[0];
   if (!row) throw new Error("The message was sent but could not be retrieved.");
@@ -314,35 +310,35 @@ export async function insertServiceCenterMessage(accountId, peerAccountId, text)
 }
 
 export async function accountConflict(storeName, email, excludeId = "") {
-  const [rows] = await pool.execute(`
+  const rows = await queryRows(`
     SELECT id FROM service_accounts
-    WHERE (store_name = ? OR email = ?) AND id <> ?
+    WHERE (lower(store_name) = lower($1) OR lower(email) = lower($2)) AND id <> $3
     LIMIT 1
   `, [storeName, email, excludeId]);
   return rows.length > 0;
 }
 
 export async function insertAccount(account) {
-  await pool.execute(`
+  await pool.query(`
     INSERT INTO service_accounts
       (id, store_name, address, email, phone, prices, verification_channel, password_salt, password_hash)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
   `, [account.id, account.storeName, account.address, account.email, account.phone, account.prices,
     account.verificationChannel, account.passwordSalt, account.passwordHash]);
 }
 
 export async function updateAccount(account) {
-  await pool.execute(`
-    UPDATE service_accounts SET store_name = ?, address = ?, email = ?, phone = ?, prices = ? WHERE id = ?
+  await pool.query(`
+    UPDATE service_accounts SET store_name = $1, address = $2, email = $3, phone = $4, prices = $5 WHERE id = $6
   `, [account.storeName, account.address, account.email, account.phone, account.prices, account.id]);
 }
 
 export async function updateAccountPassword(id, passwordSalt, passwordHash) {
-  const [result] = await pool.execute(
-    "UPDATE service_accounts SET password_salt = ?, password_hash = ? WHERE id = ?",
+  const result = await pool.query(
+    "UPDATE service_accounts SET password_salt = $1, password_hash = $2 WHERE id = $3",
     [passwordSalt, passwordHash, id]
   );
-  return result.affectedRows === 1;
+  return result.rowCount === 1;
 }
 
 function ticketFromRows(row, products) {
@@ -373,8 +369,8 @@ function ticketFromRows(row, products) {
 
 async function getProducts(ticketIds) {
   if (!ticketIds.length) return new Map();
-  const placeholders = ticketIds.map(() => "?").join(",");
-  const [rows] = await pool.execute(`
+  const placeholders = ticketIds.map((_, index) => `$${index + 1}`).join(",");
+  const rows = await queryRows(`
     SELECT ticket_id, brand, type, serial, warranty, issue
     FROM ticket_products WHERE ticket_id IN (${placeholders}) ORDER BY ticket_id, position
   `, ticketIds);
@@ -393,47 +389,47 @@ async function getProducts(ticketIds) {
 }
 
 export async function insertTicket(ticket) {
-  const connection = await pool.getConnection();
+  const client = await pool.connect();
   try {
-    await connection.beginTransaction();
-    const [accounts] = await connection.execute(
-      "SELECT id FROM service_accounts WHERE store_name = ? LIMIT 1",
+    await client.query("BEGIN");
+    const accounts = await client.query(
+      "SELECT id FROM service_accounts WHERE lower(store_name) = lower($1) LIMIT 1",
       [ticket.serviceCenter]
     );
-    const serviceAccountId = accounts[0]?.id || null;
-    await connection.execute(`
+    const serviceAccountId = accounts.rows[0]?.id || null;
+    await client.query(`
       INSERT INTO tickets
         (id, service_account_id, customer_name, phone, email, address, service_center, service_center_address, service_center_prices)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
     `, [ticket.id, serviceAccountId, ticket.customerName, ticket.phone, ticket.email, ticket.address,
       ticket.serviceCenter, ticket.serviceCenterAddress, ticket.serviceCenterPrices]);
     for (const [index, product] of ticket.products.entries()) {
-      await connection.execute(`
+      await client.query(`
         INSERT INTO ticket_products (ticket_id, position, brand, type, serial, warranty, issue)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
       `, [ticket.id, index, product.brand, product.type, product.serial, product.warranty, product.issue]);
     }
-    await connection.commit();
+    await client.query("COMMIT");
   } catch (error) {
-    await connection.rollback();
+    await client.query("ROLLBACK");
     throw error;
   } finally {
-    connection.release();
+    client.release();
   }
   return getTicketById(ticket.id);
 }
 
 export async function getTicketById(id) {
-  const [rows] = await pool.execute("SELECT * FROM tickets WHERE id = ? LIMIT 1", [id]);
+  const rows = await queryRows("SELECT * FROM tickets WHERE id = $1 LIMIT 1", [id]);
   if (!rows.length) return null;
   const products = await getProducts([id]);
   return ticketFromRows(rows[0], products.get(id) || []);
 }
 
 export async function getTicketsForServiceCenter(serviceAccountId, serviceCenterName) {
-  const [rows] = await pool.execute(`
+  const rows = await queryRows(`
     SELECT * FROM tickets
-    WHERE service_account_id = ? OR (service_account_id IS NULL AND service_center = ?)
+    WHERE service_account_id = $1 OR (service_account_id IS NULL AND lower(service_center) = lower($2))
     ORDER BY created_at DESC
   `, [serviceAccountId, serviceCenterName]);
   const products = await getProducts(rows.map(row => row.id));
@@ -450,10 +446,14 @@ export async function updateTicket(id, serviceAccountId, serviceCenterName, chan
   };
   const entries = Object.entries(changes).filter(([key]) => columns[key]);
   if (entries.length) {
-    const assignments = entries.map(([key]) => `${columns[key]} = ?`).join(", ");
-    await pool.execute(`
+    const assignments = entries.map(([key], index) => `${columns[key]} = $${index + 1}`).join(", ");
+    const idParameter = entries.length + 1;
+    await pool.query(`
       UPDATE tickets SET ${assignments}
-      WHERE id = ? AND (service_account_id = ? OR (service_account_id IS NULL AND service_center = ?))
+      WHERE id = $${idParameter} AND (
+        service_account_id = $${idParameter + 1}
+        OR (service_account_id IS NULL AND lower(service_center) = lower($${idParameter + 2}))
+      )
     `, [...entries.map(([, value]) => value), id, serviceAccountId, serviceCenterName]);
   }
   return getTicketById(id);
